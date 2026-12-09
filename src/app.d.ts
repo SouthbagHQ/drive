@@ -13,6 +13,8 @@ declare global {
 				DB: D1Database;
 				ORIGIN: string;
 				IDENTITY_ISSUER: string;
+				/** The Pile's ingest token: events are also snitched to the central db. */
+				PILE_INGEST_TOKEN?: string;
 				OFFICE_ORIGIN: string;
 				IDENTITY_INTERNAL_SECRET?: string;
 				BANKING?: {
