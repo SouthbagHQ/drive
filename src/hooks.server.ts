@@ -4,8 +4,10 @@ import { authenticateBearer } from '$lib/server/bearer';
 import { authenticateWebdav } from '$lib/server/webdav-auth';
 import { isWebdavPath } from '$lib/server/webdav-util';
 import { centralStatus, frozenResponse, FROZEN_TEXT, STATUS_UNKNOWN_TEXT } from '$lib/server/identity';
+import { configurePile } from '$lib/server/palantir';
 
 export const handle: Handle = async ({ event, resolve }) => {
+	configurePile(event.platform?.env?.PILE_INGEST_TOKEN);
 	event.locals.user = null;
 	event.locals.sessionId = null;
 
