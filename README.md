@@ -59,7 +59,7 @@ the real identity service instead, fill in real values in `.dev.vars` (see Produ
 2. **Configure**: set `ORIGIN` in `wrangler.jsonc`. On the first login, Drive dynamically
    registers a PKCE public client with Southbag Identity™ and stores its credentials in D1.
 
-3. **Deploy** (always build first — the build exports the Office entrypoint):
+3. **Deploy** (always build first — the build exports the Office and Design entrypoints):
 
    ```sh
    bun run build && bun run cf:deploy
@@ -97,10 +97,23 @@ their documents land in the same Drive account they sign into.
   tombstone and bumps the workspace revision so open Office tabs can't resurrect it.
 
 adapter-cloudflare only exports the default fetch handler, so `bun run build` runs
-`scripts/export-office-entrypoint.ts` to append the `OfficeStorage` export to the built worker.
+`scripts/export-office-entrypoint.ts` to append the `OfficeStorage` and `DesignStorage` exports to the built worker.
 Always deploy with `bun run build && bun run cf:deploy`. For local Office development against
 Drive, run a built Drive under `bunx wrangler dev` (not `vite dev`) so the entrypoint is registered
 with the local dev registry.
+
+## Southbag Design™
+
+Design binds to the private `DesignStorage` entrypoint on `southbag-drive`. Apply migration
+`0008_design_storage.sql` before running the new Worker. Local development uses the same built
+Drive Worker as Office. No additional keys or public routes are needed on Drive.
+
+Each save stores an encrypted `.southbagdesign` package of up to 13 MiB. The key stays in
+Design. Drive checks the package header and account status, then counts the file against
+the same storage and file limits as ordinary uploads. A save publishes the new chunks
+atomically and keeps the existing file id and share link. Deleting the file in Drive
+also removes it from the project list. Uploading an arbitrary package through WebDAV
+does not add it to Design.
 
 ## Answers to anticipated support tickets
 

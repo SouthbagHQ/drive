@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Integration test: the account-level freeze on Drive's real HTTP surface and on the
-# OfficeStorage RPC entrypoint, against built Workers and a faithful local Identity fixture
+# OfficeStorage and DesignStorage RPC entrypoints, against built Workers and a faithful local Identity fixture
 # (test-fixtures/identity-fixture.mjs). The central status is checked fresh per request.
 #
 #   bash scripts/freeze-integration.sh          # KEEP=1 keeps the temp dir
 #
-# Matrix per surface (web page, WebDAV, OfficeStorage RPC): active -> works | frozen ->
+# Matrix per surface (web page, WebDAV, OfficeStorage RPC, DesignStorage RPC): active -> works | frozen ->
 # refused 423 (RPC: freeze error) | secret rejected / Identity down -> refused 503 / unavailable
 # | active again -> works (nothing cached).
 set -euo pipefail
@@ -62,7 +62,7 @@ for i in $(seq 1 90); do
 done
 ok "started"
 
-step "OfficeStorage RPC probe worker on :$RPC_PORT"
+step "OfficeStorage and DesignStorage RPC probe worker on :$RPC_PORT"
 cat > "$TMP/wrangler.rpc.jsonc" <<EOF
 {
   "name": "southbag-drive-rpc-it",
@@ -78,12 +78,28 @@ EOF
 cat > "$TMP/rpc-entry.ts" <<EOF
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { OfficeStorage } from '$ROOT/src/lib/server/office-entrypoint';
+import { DesignStorage } from '$ROOT/src/lib/server/design-entrypoint';
 const user = { sub: 'dev-alice', email: 'alice@example.com', name: 'Alice' };
 export default class Probe extends WorkerEntrypoint {
   async fetch(request: Request): Promise<Response> {
     const store = new OfficeStorage(this.ctx, this.env);
+    const design = new DesignStorage(this.ctx, this.env);
     const what = new URL(request.url).pathname;
     try {
+      if (what === '/design-list') { await design.list(user); return new Response('list ok'); }
+      if (what === '/design-get') { await design.get(user, 'probe'); return new Response('get ok'); }
+      if (what === '/design-put') {
+        const bytes = new Uint8Array(64);
+        bytes.set(new TextEncoder().encode('SOUTHBAG'));
+        bytes[8] = 1;
+        bytes[9] = 4;
+        const saved = await design.put(user, 'probe', 'Probe', bytes);
+        if (!saved.ok) return new Response('save failed: ' + saved.reason);
+        const retrieved = await design.get(user, 'probe');
+        if (retrieved?.length !== bytes.length) return new Response('read failed');
+        return new Response('put ok');
+      }
+      if (what === '/design-remove') { await design.remove(user, 'probe'); return new Response('remove ok'); }
       if (what === '/snapshot') { await store.snapshot(user as never); return new Response('snapshot ok'); }
       if (what === '/commit') {
         await store.commit(user as never, { base: null, files: { 'notes.txt': 'hi' }, message: 'test' } as never);
@@ -111,7 +127,7 @@ COOKIE="Cookie: __Host-sb_drive_session=sess-alice"
 BASIC="Authorization: Basic $(printf 'alice@example.com:wtoken' | base64)"
 
 check() { # $1 label $2 expected web status $3 webdav status $4 rpc body fragment
-  local web dav snap com
+  local web dav snap com method reply
   web=$(curl -sL -o /dev/null -w '%{http_code}' -H "$COOKIE" "http://127.0.0.1:$PORT/")
   dav=$(curl -s -o /dev/null -w '%{http_code}' -X PROPFIND -H "$BASIC" -H 'Depth: 0' "http://127.0.0.1:$PORT/webdav/")
   snap=$(curl -s "http://127.0.0.1:$RPC_PORT/snapshot")
@@ -120,6 +136,10 @@ check() { # $1 label $2 expected web status $3 webdav status $4 rpc body fragmen
   [ "$dav" = "$3" ] || fail "$1: webdav status $dav, want $3"
   grep -q "$4" <<<"$snap" || fail "$1: rpc snapshot: $snap"
   grep -q "$4" <<<"$com" || fail "$1: rpc commit: $com"
+  for method in list get put remove; do
+    reply=$(curl -s "http://127.0.0.1:$RPC_PORT/design-$method")
+    grep -q "$4" <<<"$reply" || fail "$1: DesignStorage.$method: $reply"
+  done
   ok "$1: web=$2 webdav=$3 rpc '$4'"
 }
 

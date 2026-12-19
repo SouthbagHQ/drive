@@ -58,3 +58,12 @@ export function frozenResponse(pathname: string, text: string, status: number): 
 function isWebdav(pathname: string): boolean {
 	return pathname === '/webdav' || pathname.startsWith('/webdav/');
 }
+
+// A service binding is a capability. Check the account again here on every
+// operation, including reads, even when the caller also enforces the freeze.
+export async function guardStorageUser(env: Env, sub: string): Promise<void> {
+	if (typeof sub !== 'string' || !sub.trim() || sub.length > 160) throw new Error('Invalid Identity user');
+	const status = await centralStatus(env, sub);
+	if (status === 'unknown') throw new Error(STATUS_UNKNOWN_TEXT);
+	if (status !== 'off' && status.frozen) throw new Error(FROZEN_TEXT);
+}

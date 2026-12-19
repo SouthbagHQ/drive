@@ -182,7 +182,7 @@ async function unadoptedRows(db: D1Database, userId: string): Promise<OfficeRow[
 	const { results } = await db
 		.prepare(
 			`SELECT id, name, size, office_id, office_modified, created_at FROM files
-			 WHERE user_id = ? AND office_id IS NULL AND size <= ?
+			 WHERE user_id = ? AND office_id IS NULL AND design_id IS NULL AND size <= ?
 			   AND (name LIKE '%.southbagdocs' OR name LIKE '%.southbagslides' OR name LIKE '%.southbagsheets')
 			 ORDER BY created_at DESC`
 		)
@@ -444,7 +444,7 @@ export async function adoptOfficePackages(
 				db
 					.prepare(
 						`UPDATE files SET office_id = ?, office_modified = ?
-						 WHERE id = ? AND user_id = ? AND office_id IS NULL
+						 WHERE id = ? AND user_id = ? AND office_id IS NULL AND design_id IS NULL
 						   AND NOT EXISTS (SELECT 1 FROM office_tombstones WHERE user_id = ? AND office_id = ?)`
 					)
 					.bind(item.officeId, item.modified, item.driveFileId, user.sub, user.sub, item.officeId)
