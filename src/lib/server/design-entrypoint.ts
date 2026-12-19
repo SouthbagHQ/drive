@@ -5,6 +5,22 @@ import { listPhotos, getPhoto, putPhoto } from './design-photos';
 import { getDesign, listDesigns, putDesign, removeDesign, type DesignUser } from './design-storage';
 
 export class DesignStorage extends WorkerEntrypoint<App.Platform['env']> {
+	/** A fresh, status-only guard for Design routes that don't read or write Drive. */
+	async designStatus(sub: string): Promise<'active' | 'frozen' | 'unknown'> {
+		const secret = this.env.IDENTITY_INTERNAL_SECRET;
+		if (!secret || typeof sub !== 'string' || !sub.trim() || sub.length > 160) return 'unknown';
+		try {
+			const url = new URL('/api/internal/freeze', this.env.IDENTITY_ISSUER || 'https://identity.southbag.cc');
+			url.searchParams.set('userId', sub);
+			const response = await fetch(url, { headers: { authorization: `Bearer ${secret}`, 'cache-control': 'no-cache' } });
+			if (!response.ok) return 'unknown';
+			const answer = await response.json<{ frozen?: unknown }>();
+			return typeof answer?.frozen === 'boolean' ? (answer.frozen ? 'frozen' : 'active') : 'unknown';
+		} catch {
+			return 'unknown';
+		}
+	}
+
 	async list(user: DesignUser) {
 		await guardStorageUser(this.env, user.sub);
 		return listDesigns(this.env.DB, user);
