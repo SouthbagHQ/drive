@@ -1,6 +1,7 @@
 // Private Worker RPC binding. Design supplies the authenticated Identity user.
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { guardStorageUser } from './identity';
+import { listPhotos, getPhoto, putPhoto } from './design-photos';
 import { getDesign, listDesigns, putDesign, removeDesign, type DesignUser } from './design-storage';
 
 export class DesignStorage extends WorkerEntrypoint<App.Platform['env']> {
@@ -22,5 +23,20 @@ export class DesignStorage extends WorkerEntrypoint<App.Platform['env']> {
 	async remove(user: DesignUser, id: string) {
 		await guardStorageUser(this.env, user.sub);
 		return removeDesign(this.env.DB, user, id);
+	}
+
+	async listPhotos(user: DesignUser) {
+		await guardStorageUser(this.env, user.sub);
+		return listPhotos(this.env.DB, user);
+	}
+
+	async getPhoto(user: DesignUser, id: string) {
+		await guardStorageUser(this.env, user.sub);
+		return getPhoto(this.env.DB, user, id);
+	}
+
+	async putPhoto(user: DesignUser, name: string, type: string, bytes: Uint8Array) {
+		await guardStorageUser(this.env, user.sub);
+		return putPhoto(this.env.DB, user, name, type, bytes);
 	}
 }

@@ -115,6 +115,10 @@ atomically and keeps the existing file id and share link. Deleting the file in D
 also removes it from the project list. Uploading an arbitrary package through WebDAV
 does not add it to Design.
 
+The Design photo library lists the user's ordinary Drive images up to 8 MiB each
+(PNG, JPEG, GIF, WebP, AVIF and SVG). Uploads are saved as standard image files
+and count against the same quota, even before an image is placed on a canvas.
+
 ## Answers to anticipated support tickets
 
 - **Where are folders?** There are none.

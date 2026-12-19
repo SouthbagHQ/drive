@@ -86,6 +86,16 @@ export default class Probe extends WorkerEntrypoint {
     const design = new DesignStorage(this.ctx, this.env);
     const what = new URL(request.url).pathname;
     try {
+      if (what === '/design-listPhotos') { await design.listPhotos(user); return new Response('listPhotos ok'); }
+      if (what === '/design-getPhoto') { await design.getPhoto(user, 'probe'); return new Response('getPhoto ok'); }
+      if (what === '/design-putPhoto') {
+        const image = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        const photo = await design.putPhoto(user, 'probe.svg', 'image/svg+xml', image);
+        if (!photo.ok) return new Response('photo save failed: ' + photo.reason);
+        const read = await design.getPhoto(user, photo.id);
+        if (read?.bytes.length !== image.length) return new Response('photo read failed');
+        return new Response('putPhoto ok');
+      }
       if (what === '/design-list') { await design.list(user); return new Response('list ok'); }
       if (what === '/design-get') { await design.get(user, 'probe'); return new Response('get ok'); }
       if (what === '/design-put') {
@@ -136,7 +146,7 @@ check() { # $1 label $2 expected web status $3 webdav status $4 rpc body fragmen
   [ "$dav" = "$3" ] || fail "$1: webdav status $dav, want $3"
   grep -q "$4" <<<"$snap" || fail "$1: rpc snapshot: $snap"
   grep -q "$4" <<<"$com" || fail "$1: rpc commit: $com"
-  for method in list get put remove; do
+  for method in list get put remove listPhotos getPhoto putPhoto; do
     reply=$(curl -s "http://127.0.0.1:$RPC_PORT/design-$method")
     grep -q "$4" <<<"$reply" || fail "$1: DesignStorage.$method: $reply"
   done

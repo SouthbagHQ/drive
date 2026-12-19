@@ -3,6 +3,7 @@ import { getDesign, listDesigns, putDesign, removeDesign } from './design-storag
 import { CHUNK_BYTES, MAX_FILES, QUOTA_BYTES, listFiles, renameFile, setShareToken } from './files';
 import { adoptOfficePackages, loadOfficeSnapshot } from './office-storage';
 import { fakeD1 } from './testing-d1';
+import { getPhoto, listPhotos, putPhoto } from './design-photos';
 
 const kevin = { sub: 'kevin', email: 'kevin@southbag.cc', name: 'Kevin' };
 const alice = { sub: 'alice', email: 'alice@example.com', name: 'Alice' };
@@ -123,5 +124,56 @@ describe('Design storage', () => {
 		expect((await adoptOfficePackages(db, kevin, [{
 			driveFileId: file.id, officeId: 'p', modified: 'now'
 		}])).adopted).toEqual([]);
+	});
+});
+
+describe('Design photo library', () => {
+	test('a first-time user can upload, list and retrieve a private image without creating a project', async () => {
+		const db = fakeD1();
+		const bytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+		const saved = await putPhoto(db, kevin, 'My/Pile.svg', 'image/svg+xml', bytes);
+		if (!saved.ok) throw new Error(saved.reason);
+		expect(saved.name).toBe('My_Pile.svg');
+		expect(await listPhotos(db, kevin)).toEqual([{ id: saved.id, name: saved.name }]);
+		expect(await getPhoto(db, kevin, saved.id)).toEqual({ type: 'image/svg+xml', bytes });
+		expect(await listDesigns(db, kevin)).toEqual([]);
+		expect(await listPhotos(db, alice)).toEqual([]);
+		expect(await getPhoto(db, alice, saved.id)).toBeNull();
+		expect((await listFiles(db, kevin.sub))[0]).toMatchObject({
+			id: saved.id, name: saved.name, content_type: 'image/svg+xml', size: bytes.length
+		});
+	});
+
+	test('includes ordinary Drive images and hides unsupported, empty and oversized files even by id', async () => {
+		const db = fakeD1();
+		await putDesign(db, kevin, 'p', 'Design', project());
+		const [design] = await listFiles(db, kevin.sub);
+		expect(await getPhoto(db, kevin, design.id)).toBeNull();
+		for (const [id, type, size] of [
+			['a', 'image/jpeg', 20], ['b', 'IMAGE/PNG', 20], ['c', 'image/webp', 20],
+			['d', 'image/avif', 20], ['e', 'image/gif', 20], ['f', 'image/svg+xml; charset=UTF-8', 20],
+			['g', 'image/tiff', 20], ['h', 'image/webp', 8 * 1024 * 1024 + 1], ['i', 'image/png', 0]
+		] as const) {
+			await db.prepare('INSERT INTO files (id,user_id,name,size,content_type,r2_key,created_at) VALUES (?,?,?,?,?,?,0)')
+				.bind(id, kevin.sub, id, size, type, id).run();
+		}
+		expect((await listPhotos(db, kevin)).map((file) => file.id).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+		for (const id of ['g', 'h', 'i']) expect(await getPhoto(db, kevin, id)).toBeNull();
+	});
+
+	test('enforces type, byte limit, chunking and ordinary Drive quota', async () => {
+		const db = fakeD1();
+		const bytes = new Uint8Array(8 * 1024 * 1024).fill(42);
+		const invalid = { ok: false, reason: 'invalid' };
+		expect(await putPhoto(db, kevin, 'x.png', 'application/octet-stream', bytes)).toEqual(invalid);
+		expect(await putPhoto(db, kevin, 'x.png', 'image/png', new Uint8Array())).toEqual(invalid);
+		expect(await putPhoto(db, kevin, 'x.png', 'image/png', new Uint8Array(bytes.length + 1))).toEqual(invalid);
+		const saved = await putPhoto(db, kevin, 'x.png', 'image/png', bytes);
+		if (!saved.ok) throw new Error(saved.reason);
+		expect((await getPhoto(db, kevin, saved.id))?.bytes).toEqual(bytes);
+		await db.prepare("INSERT INTO files (id,user_id,name,size,r2_key,created_at) VALUES ('big',?,'big',?,'big',0)")
+			.bind(kevin.sub, QUOTA_BYTES - bytes.length).run();
+		expect(await putPhoto(db, kevin, 'more.png', 'image/png', project())).toEqual({ ok: false, reason: 'storage_full' });
+		expect(await listPhotos(db, kevin)).toHaveLength(1);
 	});
 });
